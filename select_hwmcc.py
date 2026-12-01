@@ -74,6 +74,9 @@ def main():
     ap.add_argument("--min-latches", type=int, default=8)
     ap.add_argument("--max-ands", type=int, default=20000)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--xor-bins", type=float, nargs="+", default=[0.0, 0.05, 0.2, 0.4, 0.6, 1.01],
+                    help="edges of XOR-share bins (share of AND gates inside XOR patterns); safe "
+                         "designs are spread evenly over the bins so every XOR density is covered")
     args = ap.parse_args()
 
     status = classify(args.results)
@@ -116,17 +119,44 @@ def main():
 
     rng = random.Random(args.seed)
     rng.shuffle(cands)
+    edges = args.xor_bins
+    def bin_of(c):
+        for i in range(len(edges) - 1):
+            if edges[i] <= c["xor_frac"] < edges[i + 1]:
+                return i
+        return len(edges) - 2
+    safe = [c for c in cands if c["status"] == "SAFE"]
+    by_bin = collections.defaultdict(list)
+    for c in safe:
+        by_bin[bin_of(c)].append(c)
+    print("safe designs within size limits per XOR-share bin: " + ", ".join(
+        "%.2f-%.2f: %d" % (edges[i], min(edges[i + 1], 1.0), len(by_bin[i])) for i in range(len(edges) - 1)))
     chosen, per = [], collections.Counter()
-    for want, label in ((args.n_safe, "SAFE"), (args.n_unsafe, "UNSAFE")):
-        n = 0
-        for c in sorted((c for c in cands if c["status"] == label), key=lambda c: per[c["family"]]):
-            if n >= want:
+    # round-robin over bins, so sparse bins (usually the XOR-heavy ones) are fully used
+    n = 0
+    while n < args.n_safe:
+        progress = False
+        for i in range(len(edges) - 1):
+            while by_bin[i]:
+                c = by_bin[i].pop(0)
+                if per[c["family"]] < args.per_family:
+                    per[c["family"]] += 1
+                    chosen.append(c)
+                    n += 1
+                    progress = True
+                    break
+            if n >= args.n_safe:
                 break
-            if per[c["family"]] >= args.per_family:
-                continue
+        if not progress:
+            break
+    m = 0
+    for c in (c for c in cands if c["status"] == "UNSAFE"):
+        if m >= args.n_unsafe:
+            break
+        if per[c["family"]] < args.per_family:
             per[c["family"]] += 1
             chosen.append(c)
-            n += 1
+            m += 1
     with open(os.path.join(args.out, "selection.jsonl"), "w") as f:
         for c in chosen:
             slug = slug_of(c["benchmark"])
@@ -136,6 +166,9 @@ def main():
             c["slug"], c["aig_path"] = slug, path
             f.write(json.dumps(c) + "\n")
     fams = collections.Counter(c["family"] for c in chosen)
+    sel_bins = collections.Counter(bin_of(c) for c in chosen if c["status"] == "SAFE")
+    print("selected safe designs per XOR-share bin: " + ", ".join(
+        "%.2f-%.2f: %d" % (edges[i], min(edges[i + 1], 1.0), sel_bins[i]) for i in range(len(edges) - 1)))
     print("selected %d safe and %d unsafe benchmarks from %d families -> %s"
           % (sum(c["status"] == "SAFE" for c in chosen), sum(c["status"] == "UNSAFE" for c in chosen),
              len(fams), os.path.join(args.out, "selection.jsonl")))

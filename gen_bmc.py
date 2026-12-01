@@ -56,6 +56,7 @@ def main():
                     "inputs": s["coi_inputs"], "gates": s["coi_ands"], "regs": s["coi_latches"],
                     "bound": k, "free_bits": s["coi_inputs"] * (k + 1) + s["uninit_latches"],
                     "constraints": s["constraints"], "model_vars": nv,
+                    "xor_frac": s.get("xor_frac"), "mux_frac": s.get("mux_frac"),
                     "xor_pct": 0, "n_xor": 0, "seed": 0, "window": 0, "depth": 0, "degenerate": False,
                     "cnf": {"tseitin": {"vars": nv, "clauses": len(cls), "xor_clauses": 0}},
                 }

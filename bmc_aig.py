@@ -145,9 +145,53 @@ class Aig(object):
                     stack.append(rst >> 1)
         return seen
 
+    def structure(self, coi=None):
+        """Recognize XOR/XNOR and MUX (if-then-else) patterns among the AND gates.
+
+        An AIG writes x XOR y as NOT(AND(NOT AND(x, NOT y), NOT AND(NOT x, y))) (or the
+        XNOR variant), and s ? a : b as NOT(AND(NOT AND(s, a), NOT AND(NOT s, b))): a top
+        AND over two negated ANDs whose literals are complementary in one position. A
+        pattern whose other two literals are also complementary (b = NOT a) is an XOR;
+        otherwise a MUX. Returns (n_xor, n_mux, n_and_in_cone); a pattern accounts for
+        3 AND gates, so xor_frac = 3 * n_xor / n_and is the share of logic that is XOR.
+        """
+        and_of = {g[0] >> 1: g for g in self.ands}
+        if coi is None:
+            coi = self.coi()
+        n_xor = n_mux = 0
+        n_and = 0
+        for lhs, r0, r1 in self.ands:
+            if lhs >> 1 not in coi:
+                continue
+            n_and += 1
+            if not (r0 & 1 and r1 & 1):
+                continue
+            g0, g1 = and_of.get(r0 >> 1), and_of.get(r1 >> 1)
+            if g0 is None or g1 is None:
+                continue
+            a0, a1 = (g0[1], g0[2]), (g1[1], g1[2])
+            found = None
+            for i in (0, 1):
+                for j in (0, 1):
+                    if a0[i] == a1[j] ^ 1:           # complementary select
+                        o0, o1 = a0[1 - i], a1[1 - j]
+                        found = "xor" if o0 == o1 ^ 1 else "mux"
+                        break
+                if found:
+                    break
+            if found == "xor":
+                n_xor += 1
+            elif found == "mux":
+                n_mux += 1
+        return n_xor, n_mux, n_and
+
     def stats(self):
         c = self.coi()
+        n_xor, n_mux, n_and = self.structure(c)
         return {
+            "xor_frac": round(3.0 * n_xor / n_and, 3) if n_and else 0.0,
+            "mux_frac": round(3.0 * n_mux / n_and, 3) if n_and else 0.0,
+            "n_xor": n_xor, "n_mux": n_mux,
             "inputs": len(self.inputs), "latches": len(self.latches), "ands": len(self.ands),
             "bad": len(self.properties()), "constraints": len(self.constraints),
             "coi_inputs": sum(1 for x in self.inputs if x >> 1 in c),
