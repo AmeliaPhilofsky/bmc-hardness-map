@@ -21,6 +21,7 @@ import os
 import random
 
 import circuits as C
+import enum_image as E
 
 
 def main():
@@ -43,7 +44,14 @@ def main():
                          "so wiring and depth are identical at every XOR level; 2: original 2-input XOR")
     ap.add_argument("--min-support", type=float, default=0.5,
                     help="every output must structurally depend on >= this fraction of inputs")
+    ap.add_argument("--unsat-twin", action="store_true",
+                    help="also write an UNSAT twin of every instance: the same circuit and question with "
+                         "the fewest target bits flipped so that no input reaches it, proven by simulating "
+                         "all 2^inputs inputs (inputs <= --max-enum-inputs)")
+    ap.add_argument("--max-enum-inputs", type=int, default=24)
     args = ap.parse_args()
+    if args.unsat_twin and max(args.inputs) > args.max_enum_inputs:
+        ap.error("--unsat-twin needs inputs <= %d (exhaustive check)" % args.max_enum_inputs)
 
     os.makedirs(args.out, exist_ok=True)
     man_path = os.path.join(args.out, "manifest.jsonl")
@@ -70,42 +78,58 @@ def main():
                     target = [vals[o] for o in topo.outputs]
                     func = C.functional_features(topo, types, seed=seed)
                     tag = args.nonlinear + ("3" if args.xor_arity == 3 else "")
-                    name = "xor%s_i%d_n%d_w%d_s%d_p%03d" % (tag, n_in, n_gates, window, seed, pct)
-                    d = os.path.join(args.out, name)
-                    os.makedirs(d, exist_ok=True)
-                    sizes = {}
-                    for enc in ("tseitin", "aig", "xnative"):
-                        nv, cls, xcls = C.cnf_clauses(topo, types, target, enc)
-                        C.write_dimacs(os.path.join(d, enc + ".cnf"), nv, cls, xcls,
-                                       comments=[name, "encoding " + enc,
-                                                 "planted preimage (SAT by construction)"])
-                        sizes[enc] = {"vars": nv, "clauses": len(cls), "xor_clauses": len(xcls)}
-                    with open(os.path.join(d, "top.v"), "w") as f:
-                        f.write(C.verilog(topo, types, target))
-                    with open(os.path.join(d, "top.sby"), "w") as f:
-                        f.write(C.SBY_TEMPLATE)
-                    n_xor = sum(1 for t in types if t in (C.XOR, C.XOR3))
-                    degenerate = func["const_outputs"] > 0 or func["dup_outputs"] > 0
-                    flagged += int(degenerate)
-                    rec = {
-                        "name": name, "dir": os.path.abspath(d), "family": "xor_mix",
-                        "nonlinear": args.nonlinear, "xor_arity": args.xor_arity,
-                        "true_depth": topo.true_depth(types), "edges": topo.n_edges(types),
-                        "property": "planted_preimage", "expected": "SAT",
-                        "inputs": n_in, "outputs": n_in, "gates": n_gates,
-                        "window": window, "seed": seed, "topo_seed": topo.seed,
-                        "xor_pct": pct, "n_xor": n_xor,
-                        "depth": depth, "min_output_support": min_sup,
-                        "const_outputs": func["const_outputs"],
-                        "dup_outputs": func["dup_outputs"],
-                        "mean_output_bias": func["mean_bias"],
-                        "degenerate": degenerate,
-                        "cnf": sizes,
-                    }
-                    with open(os.path.join(d, "inst.json"), "w") as f:
-                        json.dump(dict(rec, x_star=x_star, target=target), f)
-                    man.write(json.dumps(rec) + "\n")
-                    n_written += 1
+                    base = "xor%s_i%d_n%d_w%d_s%d_p%03d" % (tag, n_in, n_gates, window, seed, pct)
+                    twins = [("", target, "SAT", "planted_preimage", {})]
+                    if args.unsat_twin:
+                        planes = E.output_planes(topo, types)
+                        n_pre = bin(E.reach(planes, target, n_in)).count("1")
+                        flips, t2 = E.unreachable_flip(planes, target, n_in, seed * 1000 + pct)
+                        twins[0][4]["preimages"] = n_pre
+                        if flips is None:
+                            print("note: %s has no unreachable target within 3 flipped bits "
+                                  "(no UNSAT twin)" % base)
+                        else:
+                            twins.append(("_u", t2, "UNSAT", "unreachable_target",
+                                          {"flipped_bits": flips, "twin_of": base, "preimages": 0,
+                                           "sat_twin_preimages": n_pre}))
+                    for suffix, target, expected, prop, extra in twins:
+                      name = base + suffix
+                      d = os.path.join(args.out, name)
+                      os.makedirs(d, exist_ok=True)
+                      sizes = {}
+                      for enc in ("tseitin", "aig", "xnative"):
+                          nv, cls, xcls = C.cnf_clauses(topo, types, target, enc)
+                          C.write_dimacs(os.path.join(d, enc + ".cnf"), nv, cls, xcls,
+                                         comments=[name, "encoding " + enc,
+                                                   "%s (%s by construction)" % (prop.replace("_", " "), expected)])
+                          sizes[enc] = {"vars": nv, "clauses": len(cls), "xor_clauses": len(xcls)}
+                      with open(os.path.join(d, "top.v"), "w") as f:
+                          f.write(C.verilog(topo, types, target))
+                      with open(os.path.join(d, "top.sby"), "w") as f:
+                          f.write(C.SBY_TEMPLATE)
+                      n_xor = sum(1 for t in types if t in (C.XOR, C.XOR3))
+                      degenerate = func["const_outputs"] > 0 or func["dup_outputs"] > 0
+                      flagged += int(degenerate)
+                      rec = {
+                          "name": name, "dir": os.path.abspath(d), "family": "xor_mix",
+                          "nonlinear": args.nonlinear, "xor_arity": args.xor_arity,
+                          "true_depth": topo.true_depth(types), "edges": topo.n_edges(types),
+                          "property": prop, "expected": expected,
+                          "inputs": n_in, "outputs": n_in, "gates": n_gates,
+                          "window": window, "seed": seed, "topo_seed": topo.seed,
+                          "xor_pct": pct, "n_xor": n_xor,
+                          "depth": depth, "min_output_support": min_sup,
+                          "const_outputs": func["const_outputs"],
+                          "dup_outputs": func["dup_outputs"],
+                          "mean_output_bias": func["mean_bias"],
+                          "degenerate": degenerate,
+                          "cnf": sizes,
+                      }
+                      rec.update(extra)
+                      with open(os.path.join(d, "inst.json"), "w") as f:
+                          json.dump(dict(rec, x_star=x_star, target=target), f)
+                      man.write(json.dumps(rec) + "\n")
+                      n_written += 1
     os.replace(man_path + ".part", man_path)   # only a complete manifest appears
     print("wrote %d instances to %s (%d flagged degenerate: constant or duplicate outputs)"
           % (n_written, man_path, flagged))

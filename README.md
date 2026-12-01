@@ -16,6 +16,7 @@ Phase 1 instances are satisfiable by construction (planted solutions). Phase 2 a
 | `test_miter.py` | Exhaustive correctness checks of the miters on small circuits |
 | `bmc_aig.py`, `select_hwmcc.py`, `gen_bmc.py`, `filter_bmc.py` | Real BMC problems: AIGER reader and unroller, HWMCC'25 selection, CNFs per bound, triviality filter |
 | `test_bmc_aig.py` | Exhaustive checks of the AIGER reader and unroller |
+| `enum_image.py` | Exhaustive bit-parallel simulation over all inputs (proves UNSAT twins) |
 | `check_proofs.py` | Second pass: re-solves UNSAT answers with a DRAT proof and checks it with drat-trim |
 | `run_xor_main.sh`, `run_xor3_main.sh`, `run_depth.sh`, `run_seq_pilot.sh`, `run_miter_pilot.sh`, `run_miter_grid.sh` | One-command runs for each study |
 
@@ -119,6 +120,16 @@ git clone https://github.com/marijnheule/drat-trim.git ~/drat-trim && make -C ~/
 export PATH=~/drat-trim:$PATH        # tcsh: setenv PATH ~/drat-trim:$PATH
 ```
 Proofs go to `PROOF_TMP` (default `/tmp`), one per proof worker at a time, and are deleted after checking; check free space with `df -h /tmp ~` first.
+
+## Property card: SAT vs UNSAT twins at every XOR density
+
+**Question.** Does XOR density affect proving that no solution exists the way it affects finding one?
+
+**Instances.** `gen_xor.py --unsat-twin` writes, for every circuit of the XOR study design, its planted-preimage SAT instance and an UNSAT twin: the same circuit, encodings and question, with the fewest target bits flipped (usually one) so that no input reaches the target. Unreachability is proven by simulating all 2^inputs inputs bit-parallel (`enum_image.py`), so twins exist only up to 24 inputs. If no target within 3 flipped bits is unreachable (a bijective circuit, typically pure XOR), the circuit gets no twin and the generator says so. The manifest records `preimages` (exact solution count of the SAT twin) and `flipped_bits`. Without `--unsat-twin` the generator's output is byte-identical to before.
+
+**Checks.** `enum_image.py` matches the reference simulator on every input of circuits with 3-10 inputs, and its preimage sets match brute force. On 88 instances with 6-10 inputs, every UNSAT twin has no model in any encoding and every SAT twin has exactly the recorded number of models. On the server, UNSAT answers are DRAT-checked and SAT answers simulated as before.
+
+**Run.** `run_twin.sh`: 12, 16, 20, 24 inputs, 24 gates per input, XOR 0-100%, 5 circuits each.
 
 ## Property card: real BMC problems (HWMCC'25)
 

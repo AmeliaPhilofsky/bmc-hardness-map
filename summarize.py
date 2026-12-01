@@ -42,11 +42,13 @@ def main():
     groups = collections.defaultdict(list)
     for r in rows:
         groups[(r["config"], r["nonlinear"], int(r["inputs"]), int(r["gates"]), int(r.get("window") or 0),
-                 int(r.get("regs") or 0), int(r.get("bound") or 1), int(r["xor_pct"]))].append(r)
+                 int(r.get("regs") or 0), int(r.get("bound") or 1), int(r["xor_pct"]),
+                 r.get("expected", ""))].append(r)
 
     out = []
-    hdr = "%-15s %-4s %4s %6s %5s %4s %3s %5s %5s %6s %10s %12s %8s %7s" % (
-        "config", "nl", "in", "gates", "win", "regs", "k", "xor%", "runs", "depth", "med_wall_s", "med_confl*", "timeout%", "unknown")
+    hdr = "%-15s %-4s %4s %6s %5s %4s %3s %5s %-5s %5s %6s %10s %12s %8s %7s" % (
+        "config", "nl", "in", "gates", "win", "regs", "k", "xor%", "ans", "runs", "depth", "med_wall_s", "med_confl*",
+        "timeout%", "unknown")
     print(hdr)
     print("-" * len(hdr))
     last = None
@@ -60,11 +62,11 @@ def main():
             print()
         last = key[:7]
         depth = med([int(r["depth"]) for r in g])
-        print("%-15s %-4s %4d %6d %5d %4d %3d %5d %5d %6d %10.3f %12s %7.0f%% %7d" % (
-            key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7], len(g), depth, med(walls),
+        print("%-15s %-4s %4d %6d %5d %4d %3d %5d %-5s %5d %6d %10.3f %12s %7.0f%% %7d" % (
+            key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7], key[8], len(g), depth, med(walls),
             ("%d" % med(confl)) if confl else "-", 100.0 * to / len(g), unk))
         out.append({"config": key[0], "nonlinear": key[1], "inputs": key[2], "gates": key[3],
-                    "window": key[4], "regs": key[5], "bound": key[6], "xor_pct": key[7],
+                    "window": key[4], "regs": key[5], "bound": key[6], "xor_pct": key[7], "expected": key[8],
                     "median_depth": depth,
                     "runs": len(g), "median_wall_s": med(walls),
                     "median_conflicts": med(confl) if confl else "",
