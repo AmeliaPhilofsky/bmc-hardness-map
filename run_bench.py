@@ -41,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import circuits as C  # noqa: E402
 import miter as M  # noqa: E402
+import bmc_aig as B  # noqa: E402
 import seq as Q  # noqa: E402
 
 # name -> (input file, command template, kind)
@@ -163,6 +164,11 @@ def run_one(cmd, cwd, timeout, log_path, mode="w"):
 
 
 def verify(inst, model):
+    if inst.get("family") == "bmc":    # 1 = the model is a real counterexample trace
+        a = inst["_aig"]
+        nv, _, info = a.bmc_cnf(inst["bound"])
+        xs, init = a.trace_from_model(model, info, inst["bound"])
+        return int(a.simulate(xs, init)[0] is not None)
     if inst.get("family") == "seq":
         I, k = inst["inputs"], inst["bound"]
         if len(model) < I * k:
@@ -182,6 +188,9 @@ def verify(inst, model):
 
 def load_instance(rec):
     full = json.load(open(os.path.join(rec["dir"], "inst.json")))
+    if full.get("family") == "bmc":
+        full["_aig"] = B.Aig.read(full["aig_path"])
+        return full
     if full.get("family") == "seq":
         c = Q.SeqCircuit(full["inputs"], full["regs"], full["gates"], full["outputs"],
                          full["window"], full["seed"], full["xor_pct"], full["nonlinear"],
@@ -367,7 +376,8 @@ def main():
             "log": os.path.basename(log_path),
             "proof": proof, "proof_s": proof_s, "proof_mb": proof_mb,
         }
-        wrong = (verdict not in ("TIMEOUT", "UNKNOWN") and verdict != r["expected"]) or verified == 0
+        wrong = (verdict not in ("TIMEOUT", "UNKNOWN") and r["expected"] != "ANY"
+                 and verdict != r["expected"]) or verified == 0
         if r.get("family") == "miter" and verdict == "SAT":
             wrong = True   # verified=1 here would mean the generator built a non-equivalent copy
         with lock:

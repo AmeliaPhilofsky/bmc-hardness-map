@@ -32,7 +32,8 @@ def main():
     for fn in args.csvfile:
         rows += list(csv.DictReader(open(fn)))
     wrong = [r for r in rows if r["verified"] == "0" or
-             (r["verdict"] not in ("TIMEOUT", "UNKNOWN") and r["verdict"] != r["expected"])]
+             (r["verdict"] not in ("TIMEOUT", "UNKNOWN") and r["expected"] != "ANY"
+              and r["verdict"] != r["expected"])]
     if not args.keep_degenerate:
         rows = [r for r in rows if r["degenerate"] != "1"]
     if args.config:
