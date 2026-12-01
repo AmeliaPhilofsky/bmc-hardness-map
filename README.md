@@ -14,6 +14,8 @@ Phase 1 instances are satisfiable by construction (planted solutions). Phase 2 a
 | `seq.py`, `gen_seq.py` | Sequential circuits (registers, unrolled to bound k) |
 | `miter.py`, `gen_miter.py` | Equivalence miters: each circuit against a restructured equivalent copy (UNSAT) |
 | `test_miter.py` | Exhaustive correctness checks of the miters on small circuits |
+| `bmc_aig.py`, `select_hwmcc.py`, `gen_bmc.py`, `filter_bmc.py` | Real BMC problems: AIGER reader and unroller, HWMCC'25 selection, CNFs per bound, triviality filter |
+| `test_bmc_aig.py` | Exhaustive checks of the AIGER reader and unroller |
 | `check_proofs.py` | Second pass: re-solves UNSAT answers with a DRAT proof and checks it with drat-trim |
 | `run_xor_main.sh`, `run_xor3_main.sh`, `run_depth.sh`, `run_seq_pilot.sh`, `run_miter_pilot.sh`, `run_miter_grid.sh` | One-command runs for each study |
 
@@ -117,6 +119,20 @@ git clone https://github.com/marijnheule/drat-trim.git ~/drat-trim && make -C ~/
 export PATH=~/drat-trim:$PATH        # tcsh: setenv PATH ~/drat-trim:$PATH
 ```
 Proofs go to `PROOF_TMP` (default `/tmp`), one per proof worker at a time, and are deleted after checking; check free space with `df -h /tmp ~` first.
+
+## Property card: real BMC problems (HWMCC'25)
+
+**Question.** Where is the wall for real designs? For a design whose safety property holds, bounded model checking is unsatisfiable at every bound k, and the bound is a natural size knob.
+
+**Benchmarks.** HWMCC'25 bit-level safety track (Zenodo record 17428464). `select_hwmcc.py` takes designs that at least one model checker proved safe with a checked certificate (and none found unsafe), keeps those whose cone of influence has at least 8 latches, at most 20,000 AND gates and at least one input, at most 3 per design family, plus 5 certified-unsafe designs as controls.
+
+**Unrolling.** `bmc_aig.py` reads binary and ASCII AIGER 1.9 (latch resets 0 / 1 / uninitialized / reset function, bad-state properties, invariant constraints; old-style output properties if there are no bad states) and unrolls only the cone of influence. Question at bound k: is some bad literal 1 at some step t <= k with all constraints holding at steps 0..t? `gen_bmc.py` writes one CNF per bound (1, 2, 4, ..., 256) until a CNF would exceed 1M clauses.
+
+**Not trivial.** `filter_bmc.py` drops safe designs that Kissat still solves in under 1 s with fewer than 2,000 conflicts at the largest calibrated bound (16 or 64): they would show no wall within the size limit.
+
+**Checks.** `test_bmc_aig.py`: 400 random small AIGs (all the features above), bounds 0-3, every input sequence and free initial value: the CNF has a model exactly when simulation reaches a bad state, and binary/ASCII files read back identically. On the server: Kissat/CaDiCaL UNSAT answers are DRAT-checked; any SAT answer is re-simulated through the AIG (`verified`), so on unsafe controls a real counterexample confirms the reader and unroller on real files, and a SAT answer on a certified-safe design is reported as wrong.
+
+**Run.** `run_hwmcc.sh` (downloads ~92 MB to `~/hwmcc25`, CNFs to `/tmp/$USER-hwmcc`).
 
 ## Audit of the XOR study (10 Nov)
 
