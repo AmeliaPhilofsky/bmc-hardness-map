@@ -12,6 +12,8 @@ but every counterexample must re-simulate to a bad state).
 """
 
 import argparse
+import collections
+import csv
 import json
 import os
 
@@ -25,7 +27,28 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--bounds", type=int, nargs="+", default=[1, 2, 4, 8, 16, 32, 64, 128, 256])
     ap.add_argument("--max-clauses", type=int, default=3000000)
+    ap.add_argument("--results", default=None,
+                    help="results CSV of earlier runs: skip instances already run by every config in "
+                         "--configs, and skip bounds above a design's wall (the smallest bound at which "
+                         "every config timed out)")
+    ap.add_argument("--configs", nargs="+", default=["kissat", "cadical", "cms"])
+    ap.add_argument("--append-manifest", default=None,
+                    help="also append each written instance's record to this file (cumulative manifest)")
     args = ap.parse_args()
+
+    done, wall = set(), {}
+    if args.results and os.path.exists(args.results):
+        runs = collections.defaultdict(dict)
+        for r in csv.DictReader(open(args.results)):
+            runs[r["instance"]][r["config"]] = r["verdict"]
+        for name, v in runs.items():
+            if all(c in v for c in args.configs):
+                done.add(name)
+                if all(v[c] == "TIMEOUT" for c in args.configs):
+                    slug, k = name[3:].rsplit("_k", 1)
+                    wall[slug] = min(wall.get(slug, 10 ** 9), int(k))
+    skipped_done = skipped_wall = 0
+    app = open(args.append_manifest, "a") if args.append_manifest else None
 
     os.makedirs(args.out, exist_ok=True)
     man_path = os.path.join(args.out, "manifest.jsonl")
@@ -40,6 +63,12 @@ def main():
             for k in sorted(args.bounds):
                 if per_frame * (k + 1) > args.max_clauses:
                     break
+                if k > wall.get(s["slug"], 10 ** 9):
+                    skipped_wall += 1
+                    continue
+                if "hw_%s_k%03d" % (s["slug"], k) in done:
+                    skipped_done += 1
+                    continue
                 nv, cls, info = a.bmc_cnf(k)
                 if len(cls) > args.max_clauses:
                     break
@@ -63,9 +92,13 @@ def main():
                 with open(os.path.join(d, "inst.json"), "w") as f:
                     json.dump(rec, f)
                 man.write(json.dumps(rec) + "\n")
+                if app:
+                    app.write(json.dumps(rec) + "\n")
+                    app.flush()
                 n += 1
     os.replace(man_path + ".part", man_path)
-    print("wrote %d BMC instances to %s" % (n, man_path))
+    print("wrote %d BMC instances to %s (skipped %d already run, %d above a design's wall)"
+          % (n, man_path, skipped_done, skipped_wall))
 
 
 if __name__ == "__main__":

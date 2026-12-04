@@ -147,6 +147,8 @@ Proofs go to `PROOF_TMP` (default `/tmp`), one per proof worker at a time, and a
 
 **Run.** `run_hwmcc.sh` (downloads ~92 MB to `~/hwmcc25`, CNFs to `/tmp/$USER-hwmcc`).
 
+**Extension (`run_hwmcc2.sh`).** The first run stopped 26 of 34 designs at the 1M-clause cap before any wall, so the extension raises the cap to 4M clauses and the bound to 512, and selects up to 80 safe designs (the first 40 are the same). It runs in stages of increasing bound; before each stage, `gen_bmc.py --results` skips instances already run (results from the first run are reused) and bounds above a design's wall (the smallest bound at which every solver timed out). Each stage's CNFs are deleted after solving and proof checking (proofs only for UNSAT answers that took at most 120 s), so `/tmp` holds one stage at a time. Safe to rerun if interrupted.
+
 ## Audit of the XOR study (10 Nov)
 
 **Confound found: the original XOR sweep changed the wiring, not just the gate function.** The MUX gate reads three wires (`s ? a : b`); the original 2-input XOR reads two. Turning a MUX into an XOR therefore dropped a wire. Going from 0% to 100% XOR removed one third of all wires and about 30% of the true logic depth (e.g., 64 inputs × 2,048 gates: 6,144 → 4,096 wires, depth 91 → 63). Size and depth are the strongest hardness knobs measured so far, so part of the "more XOR = easier" trend in `xor_main.csv` may come from the circuits getting shallower. The `depth` column in that run also ignored the select wire; `true_depth` is now recorded.
