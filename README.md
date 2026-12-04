@@ -66,7 +66,7 @@ CNF solvers run with `--solver-seeds` different random seeds (default 3). SBY/EB
 
 instance, family, nonlinear, inputs, gates, xor_pct, n_xor, circuit_seed, depth, degenerate, config, solver_seed, verdict (SAT/UNSAT/TIMEOUT/UNKNOWN), expected, verified, timeout, wall_s, cpu_s, peak_mem_mb, conflicts, decisions, propagations, restarts, vars, clauses, xor_clauses, returncode, host, date, log, proof, proof_s, proof_mb (the last three only with `--proof`).
 
-Wall/CPU time and peak memory come from the kernel for each run (CPU includes the tool's child processes). Raw logs are kept in `results/logs/`, with solver model lines removed once verified.
+Wall/CPU time and peak memory come from the kernel for each run (CPU includes the tool's child processes). Raw logs in `results/logs/` are kept only for wrong or unknown answers (`--keep-logs all` keeps every log); `check_proofs.py` likewise keeps proof logs only for failed or unchecked proofs. Every number used in the analysis is in the CSVs.
 
 ## Notes on timing quality
 

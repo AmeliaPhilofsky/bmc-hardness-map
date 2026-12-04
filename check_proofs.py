@@ -142,6 +142,10 @@ def main():
             rw = "%.3f" % rw
         finally:
             shutil.rmtree(wd, ignore_errors=True)
+        if proof in ("VERIFIED", "SKIPPED_SIZE", "SKIPPED_RESOLVE"):   # keep logs only for problems
+            for f in (base + ".solve.log", base + ".drat.log"):
+                if os.path.exists(f):
+                    os.remove(f)
         with lock:
             w.writerow({"instance": row["instance"], "config": row["config"],
                         "solver_seed": row["solver_seed"], "resolve_verdict": rv,

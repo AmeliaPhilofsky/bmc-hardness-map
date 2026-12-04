@@ -238,6 +238,9 @@ def main():
                     help="only write proofs for solver seeds below this (proofs can be GBs)")
     ap.add_argument("--proof-timeout", type=float, default=0,
                     help="time limit for drat-trim (0 = 5 x --timeout)")
+    ap.add_argument("--keep-logs", choices=["problems", "all"], default="problems",
+                    help="problems (default): keep raw solver logs only for wrong or unknown answers, "
+                         "since every number is in the CSV; all: keep every log")
     ap.add_argument("--tmp", default=None,
                     help="scratch folder for runs and proofs (default: system temp; needs free space)")
     args = ap.parse_args()
@@ -380,6 +383,11 @@ def main():
                  and verdict != r["expected"]) or verified == 0
         if r.get("family") == "miter" and verdict == "SAT":
             wrong = True   # verified=1 here would mean the generator built a non-equivalent copy
+        if args.keep_logs == "problems" and not wrong and verdict != "UNKNOWN":
+            for f in (log_path, log_path[:-4] + ".drat.log"):
+                if os.path.exists(f):
+                    os.remove(f)
+            row["log"] = ""
         with lock:
             writer.writerow(row)
             out_f.flush()
